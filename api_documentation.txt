@@ -1,0 +1,2376 @@
+
+# app/models/usage_log.py
+[
+  {
+    "endpoint": "/api/v1/usage-logs",
+    "method": "POST",
+    "description": "Internal or Gateway endpoint to record a new API usage event. Used for analytics and billing.",
+    "request_body": {
+      "api_key_id": "integer",
+      "api_repository_id": "integer",
+      "api_version_id": "integer",
+      "endpoint": "string",
+      "method": "string",
+      "status_code": "integer",
+      "response_time_ms": "integer"
+    },
+    "responses": {
+      "201": "Usage log recorded successfully",
+      "401": "Unauthorized (requires internal service token)"
+    }
+  },
+  {
+    "endpoint": "/api/v1/usage-logs/stats",
+    "method": "GET",
+    "description": "Retrieve aggregated usage statistics for a specific API repository or user.",
+    "query_parameters": {
+      "api_repository_id": "integer (optional)",
+      "start_date": "ISO8601 string",
+      "end_date": "ISO8601 string",
+      "granularity": "string (hourly, daily, monthly)"
+    },
+    "responses": {
+      "200": "List of aggregated usage data points",
+      "403": "Forbidden (insufficient permissions to view these logs)"
+    }
+  }
+]
+
+# app/schemas/api_repository.py
+[
+  {
+    "endpoint": "POST /api/v1/repositories",
+    "method": "POST",
+    "description": "Create a new API repository with an initial version, specification, and README.",
+    "request_body": "ApiRepositoryCreate",
+    "response_model": "ApiRepositoryPublic"
+  },
+  {
+    "endpoint": "GET /api/v1/repositories/{repository_id}",
+    "method": "GET",
+    "description": "Retrieve detailed information about a specific API repository, including its versions.",
+    "response_model": "ApiRepositoryPublic"
+  },
+  {
+    "endpoint": "PATCH /api/v1/repositories/{repository_id}",
+    "method": "PATCH",
+    "description": "Update metadata for an existing API repository.",
+    "request_body": "ApiRepositoryUpdate",
+    "response_model": "ApiRepositoryPublic"
+  },
+  {
+    "endpoint": "POST /api/v1/repositories/{repository_id}/versions",
+    "method": "POST",
+    "description": "Publish a new version for an existing API repository.",
+    "request_body": "ApiVersionCreate",
+    "response_model": "ApiVersionPublic"
+  },
+  {
+    "endpoint": "GET /api/v1/repositories/{repository_id}/versions/{version_id}",
+    "method": "GET",
+    "description": "Retrieve a specific version of an API, including its OpenAPI spec and documentation.",
+    "response_model": "ApiVersionPublic"
+  }
+]
+
+# app/schemas/api_key.py
+[
+  {
+    "endpoint": "/api-keys",
+    "method": "POST",
+    "description": "Generate a new API key for a specific subscription. The full key secret is returned only in this response.",
+    "request_body": "ApiKeyCreate",
+    "response_model": "ApiKeyPublic"
+  },
+  {
+    "endpoint": "/api-keys",
+    "method": "GET",
+    "description": "List all API keys associated with the authenticated user's subscriptions.",
+    "request_body": "None",
+    "response_model": "List[ApiKeyPublic]"
+  },
+  {
+    "endpoint": "/api-keys/{api_key_id}",
+    "method": "GET",
+    "description": "Retrieve metadata for a specific API key. Does not return the full secret key.",
+    "request_body": "None",
+    "response_model": "ApiKeyPublic"
+  },
+  {
+    "endpoint": "/api-keys/{api_key_id}",
+    "method": "DELETE",
+    "description": "Revoke an API key. This action is permanent and immediately invalidates the key.",
+    "request_body": "None",
+    "response_model": "{'status': 'revoked'}"
+  }
+]
+
+# app/schemas/usage_log.py
+[
+  {
+    "path": "/usage-logs/",
+    "method": "POST",
+    "description": "Internal endpoint to record a new API usage event. Usually called by the API Gateway or Middleware.",
+    "request_body": "UsageLogCreate",
+    "response_body": "UsageLogEntry",
+    "auth_required": true,
+    "roles": [
+      "system",
+      "internal_service"
+    ]
+  },
+  {
+    "path": "/usage-logs/me",
+    "method": "GET",
+    "description": "Retrieve usage logs for the authenticated user's API keys.",
+    "request_body": null,
+    "response_body": "List[UsageLogEntry]",
+    "auth_required": true,
+    "query_parameters": [
+      {
+        "name": "api_key_id",
+        "type": "UUID",
+        "required": false,
+        "description": "Filter logs by a specific API key"
+      },
+      {
+        "name": "limit",
+        "type": "int",
+        "default": 100,
+        "description": "Number of logs to return"
+      }
+    ]
+  },
+  {
+    "path": "/usage-logs/analytics",
+    "method": "GET",
+    "description": "Get aggregated usage statistics for a specific API repository or API key.",
+    "request_body": null,
+    "response_body": "UsageAnalyticsSummary",
+    "auth_required": true,
+    "query_parameters": [
+      {
+        "name": "repository_id",
+        "type": "UUID",
+        "required": false,
+        "description": "Filter analytics by repository"
+      },
+      {
+        "name": "days",
+        "type": "int",
+        "default": 30,
+        "description": "Number of days to look back"
+      }
+    ]
+  }
+]
+
+# app/routes/health.py
+[
+  {
+    "path": "/health/",
+    "method": "GET",
+    "summary": "Perform a health check on the API",
+    "description": "This endpoint checks the operational status of the API.\nIt returns a simple 'OK' message if the service is running.\nThis is a basic check to ensure the FastAPI application is responsive.",
+    "response_model": {
+      "status": "string",
+      "message": "string"
+    },
+    "status_code": 200,
+    "tags": [
+      "Health Check"
+    ]
+  }
+]
+
+# app/routes/auth.py
+[
+  {
+    "path": "/auth/register/user",
+    "method": "POST",
+    "summary": "Register a new user",
+    "description": "Creates a new user account with a unique email and hashed password.",
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/UserCreate"
+          }
+        }
+      }
+    },
+    "responses": {
+      "201": {
+        "description": "User successfully registered.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UserPublic"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Conflict: User with this email already exists.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HTTPValidationError"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error"
+      }
+    },
+    "tags": [
+      "Authentication"
+    ]
+  },
+  {
+    "path": "/auth/register/organization",
+    "method": "POST",
+    "summary": "Register a new organization",
+    "description": "Creates a new organization account with a unique name.",
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/OrganizationCreate"
+          }
+        }
+      }
+    },
+    "responses": {
+      "201": {
+        "description": "Organization successfully registered.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationPublic"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Conflict: Organization with this name already exists.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HTTPValidationError"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error"
+      }
+    },
+    "tags": [
+      "Authentication"
+    ]
+  },
+  {
+    "path": "/auth/token",
+    "method": "POST",
+    "summary": "Authenticate user and get access token",
+    "description": "Authenticates a user with email and password, returning a JWT access token.",
+    "request_body": {
+      "content": {
+        "application/x-www-form-urlencoded": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "username": {
+                "type": "string",
+                "description": "The user's email address."
+              },
+              "password": {
+                "type": "string",
+                "description": "The user's password."
+              }
+            },
+            "required": [
+              "username",
+              "password"
+            ]
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Access token successfully generated.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Token"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized: Incorrect email or password.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/HTTPValidationError"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error"
+      }
+    },
+    "tags": [
+      "Authentication"
+    ]
+  }
+]
+
+# app/routes/users.py
+[
+  {
+    "path": "/users/",
+    "method": "POST",
+    "summary": "Create a new user",
+    "description": "Registers a new user with a unique email address and returns their public profile.",
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/UserCreate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "201": {
+        "description": "User successfully created",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UserPublic"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Conflict: User with this email already exists",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceConflict"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error"
+      }
+    },
+    "tags": [
+      "Users"
+    ]
+  },
+  {
+    "path": "/users/",
+    "method": "GET",
+    "summary": "Retrieve a list of users",
+    "description": "Fetches a paginated list of all registered users. Requires authentication.",
+    "parameters": [
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "description": "Number of items per page",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of users",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[UserPublic]"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized: Not authenticated"
+      }
+    },
+    "security": [
+      {
+        "OAuth2PasswordBearer": []
+      }
+    ],
+    "tags": [
+      "Users"
+    ]
+  },
+  {
+    "path": "/users/me",
+    "method": "GET",
+    "summary": "Get current user's profile",
+    "description": "Retrieves the profile of the currently authenticated user.",
+    "responses": {
+      "200": {
+        "description": "Current user's profile",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UserPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized: Not authenticated"
+      }
+    },
+    "security": [
+      {
+        "OAuth2PasswordBearer": []
+      }
+    ],
+    "tags": [
+      "Users"
+    ]
+  },
+  {
+    "path": "/users/{user_id}",
+    "method": "GET",
+    "summary": "Retrieve a user by ID",
+    "description": "Fetches a specific user's public profile by their unique ID. Requires authentication.",
+    "parameters": [
+      {
+        "name": "user_id",
+        "in": "path",
+        "description": "The ID of the user to retrieve",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "User profile found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UserPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized: Not authenticated"
+      },
+      "404": {
+        "description": "Not Found: User with specified ID not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "OAuth2PasswordBearer": []
+      }
+    ],
+    "tags": [
+      "Users"
+    ]
+  },
+  {
+    "path": "/users/{user_id}",
+    "method": "PUT",
+    "summary": "Update a user's profile",
+    "description": "Updates an existing user's profile information. Users can only update their own profile. Requires authentication.",
+    "parameters": [
+      {
+        "name": "user_id",
+        "in": "path",
+        "description": "The ID of the user to update",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/UserUpdate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "description": "User profile successfully updated",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/UserPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized: Not authenticated"
+      },
+      "403": {
+        "description": "Forbidden: Not authorized to update this user's profile",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Not Found: User with specified ID not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Conflict: Email is already taken by another user",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceConflict"
+            }
+          }
+        }
+      },
+      "422": {
+        "description": "Validation Error"
+      }
+    },
+    "security": [
+      {
+        "OAuth2PasswordBearer": []
+      }
+    ],
+    "tags": [
+      "Users"
+    ]
+  },
+  {
+    "path": "/users/{user_id}",
+    "method": "DELETE",
+    "summary": "Delete a user",
+    "description": "Deletes a user account. Users can only delete their own profile. Requires authentication.",
+    "parameters": [
+      {
+        "name": "user_id",
+        "in": "path",
+        "description": "The ID of the user to delete",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "User successfully deleted"
+      },
+      "401": {
+        "description": "Unauthorized: Not authenticated"
+      },
+      "403": {
+        "description": "Forbidden: Not authorized to delete this user's profile",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Not Found: User with specified ID not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "OAuth2PasswordBearer": []
+      }
+    ],
+    "tags": [
+      "Users"
+    ]
+  }
+]
+
+# app/routes/organizations.py
+[
+  {
+    "path": "/organizations/",
+    "method": "POST",
+    "summary": "Create a new organization",
+    "description": "Allows an authenticated user to create a new organization. The creating user becomes the owner.",
+    "request_body": {
+      "name": "OrganizationCreate",
+      "description": "Organization details to create",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Unique name for the organization"
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional description for the organization",
+            "nullable": true
+          },
+          "is_public": {
+            "type": "boolean",
+            "description": "Whether the organization's profile is publicly visible (default: True)",
+            "default": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "responses": {
+      "201": {
+        "description": "Organization created successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Authentication required"
+      },
+      "409": {
+        "description": "Organization with this name already exists"
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  },
+  {
+    "path": "/organizations/",
+    "method": "GET",
+    "summary": "Retrieve a list of organizations",
+    "description": "Retrieves a paginated list of all organizations. Can be filtered or searched in future iterations.",
+    "parameters": [
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "description": "Number of items per page",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of organizations",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[OrganizationPublic]"
+            }
+          }
+        }
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  },
+  {
+    "path": "/organizations/{organization_id}",
+    "method": "GET",
+    "summary": "Retrieve a specific organization by ID",
+    "description": "Retrieves the public profile of a specific organization by its unique ID.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "path",
+        "description": "The unique integer ID of the organization",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Organization found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Organization not found"
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  },
+  {
+    "path": "/organizations/{organization_id}",
+    "method": "PUT",
+    "summary": "Update an organization's profile",
+    "description": "Allows an organization owner to update their organization's profile details.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "path",
+        "description": "The unique integer ID of the organization to update",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "request_body": {
+      "name": "OrganizationUpdate",
+      "description": "Organization details to update",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "New unique name for the organization",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "description": "New description for the organization",
+            "nullable": true
+          },
+          "is_public": {
+            "type": "boolean",
+            "description": "New public visibility status",
+            "nullable": true
+          }
+        }
+      }
+    },
+    "responses": {
+      "200": {
+        "description": "Organization updated successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Authentication required"
+      },
+      "403": {
+        "description": "Not authorized to update this organization"
+      },
+      "404": {
+        "description": "Organization not found"
+      },
+      "409": {
+        "description": "Organization with the new name already exists"
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  },
+  {
+    "path": "/organizations/{organization_id}",
+    "method": "DELETE",
+    "summary": "Delete an organization",
+    "description": "Allows an organization owner to delete their organization. This action is irreversible.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "path",
+        "description": "The unique integer ID of the organization to delete",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "Organization deleted successfully"
+      },
+      "401": {
+        "description": "Authentication required"
+      },
+      "403": {
+        "description": "Not authorized to delete this organization"
+      },
+      "404": {
+        "description": "Organization not found"
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  },
+  {
+    "path": "/organizations/{organization_id}/me",
+    "method": "GET",
+    "summary": "Retrieve an organization profile owned by the current user",
+    "description": "Retrieves the profile of a specific organization, ensuring the authenticated user is its owner.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "path",
+        "description": "The unique integer ID of the organization",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Organization profile retrieved successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Authentication required"
+      },
+      "403": {
+        "description": "Not authorized to view this organization's profile as owner"
+      },
+      "404": {
+        "description": "Organization not found"
+      }
+    },
+    "tags": [
+      "Organizations"
+    ]
+  }
+]
+
+# app/routes/api_repositories.py
+[
+  {
+    "path": "/api-repositories/",
+    "method": "POST",
+    "summary": "Create a new API repository",
+    "description": "Creates a new API repository under the authenticated user's organization. Requires organization ownership/admin rights. The `organization_id` in the request body must correspond to an organization that the `current_user` owns or has administrative rights over.",
+    "parameters": [],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ApiRepositoryCreate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "201": {
+        "description": "API repository created successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiRepositoryPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid input)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Organization not found"
+      },
+      "409": {
+        "description": "Conflict (e.g., repository with same name already exists)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/",
+    "method": "GET",
+    "summary": "Get a paginated list of API repositories",
+    "description": "Retrieves a list of public API repositories, with optional filtering by organization, search query, and tags. Supports pagination. By default, only public repositories are returned. Private repositories are not listed via this endpoint.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "Filter by organization ID"
+      },
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Search by repository name or description"
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        },
+        "description": "Page number"
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        },
+        "description": "Number of items per page"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of API repositories",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[ApiRepositoryPublic]"
+            }
+          }
+        }
+      }
+    },
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}",
+    "method": "GET",
+    "summary": "Get a single API repository by ID",
+    "description": "Retrieves details of a specific API repository. Publicly accessible for public repositories. If the repository is private, an AuthorizationError is raised.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository to retrieve"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "API repository details",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiRepositoryPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found (API repository not found)"
+      },
+      "403": {
+        "description": "Forbidden (attempt to access a private repository without authorization)"
+      }
+    },
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}",
+    "method": "PUT",
+    "summary": "Update an API repository",
+    "description": "Updates an existing API repository. Requires organization ownership/admin rights. The `current_user` must be an owner or admin of the organization that owns the repository.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository to update"
+      }
+    ],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ApiRepositoryUpdate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "description": "API repository updated successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiRepositoryPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid input)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API repository not found)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}",
+    "method": "DELETE",
+    "summary": "Delete an API repository",
+    "description": "Deletes an API repository and all its associated versions, specs, and READMEs. Requires organization ownership/admin rights. The `current_user` must be an owner or admin of the organization that owns the repository. All associated API versions, specs, and READMEs will also be deleted (assuming CASCADE DELETE is configured in the database).",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository to delete"
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "API repository deleted successfully"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API repository not found)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions",
+    "method": "POST",
+    "summary": "Create a new API version for a repository",
+    "description": "Adds a new version to an existing API repository. Requires organization ownership/admin rights for the repository. The `current_user` must be an owner or admin of the organization that owns the repository.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository to add a version to"
+      }
+    ],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ApiVersionCreate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "201": {
+        "description": "API version created successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiVersionPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid input)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API repository not found)"
+      },
+      "409": {
+        "description": "Conflict (e.g., version string already exists)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}",
+    "method": "GET",
+    "summary": "Get a specific API version by ID",
+    "description": "Retrieves details of a specific API version within a repository. Publicly accessible.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to retrieve"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "API version details",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiVersionPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found (API version not found)"
+      }
+    },
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}",
+    "method": "PUT",
+    "summary": "Update an API version",
+    "description": "Updates an existing API version. Requires organization ownership/admin rights for the repository. The `current_user` must be an owner or admin of the organization that owns the repository.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to update"
+      }
+    ],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ApiVersionUpdate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "200": {
+        "description": "API version updated successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiVersionPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid input)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API version or repository not found)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}/openapi-spec",
+    "method": "POST",
+    "summary": "Upload OpenAPI specification for an API version",
+    "description": "Uploads or updates the OpenAPI (Swagger) specification for a specific API version. Supports JSON or YAML. Requires organization ownership/admin rights. The `current_user` must be an owner or admin of the organization that owns the repository. Performs basic validation to ensure the content is valid JSON or YAML.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to upload the spec for"
+      }
+    ],
+    "request_body": {
+      "content": {
+        "multipart/form-data": {
+          "schema": {
+            "type": "object",
+            "properties": {
+              "spec_file": {
+                "type": "string",
+                "format": "binary",
+                "description": "OpenAPI specification file (JSON or YAML)"
+              }
+            },
+            "required": [
+              "spec_file"
+            ]
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "201": {
+        "description": "OpenAPI specification uploaded successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiSpecPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid file format or content)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API version or repository not found)"
+      },
+      "422": {
+        "description": "Invalid OpenAPI spec format"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}/openapi-spec",
+    "method": "GET",
+    "summary": "Download OpenAPI specification for an API version",
+    "description": "Retrieves the OpenAPI (Swagger) specification for a specific API version. Publicly accessible.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to download the spec from"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "OpenAPI specification content",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "string"
+            }
+          },
+          "application/x-yaml": {
+            "schema": {
+              "type": "string"
+            }
+          }
+        },
+        "headers": {
+          "Content-Disposition": {
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filename for download"
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found (API version or spec not found)"
+      }
+    },
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}/readme",
+    "method": "POST",
+    "summary": "Upload README content for an API version",
+    "description": "Uploads or updates the README content (Markdown) for a specific API version. Requires organization ownership/admin rights. The `current_user` must be an owner or admin of the organization that owns the repository.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to upload the README for"
+      }
+    ],
+    "request_body": {
+      "content": {
+        "application/json": {
+          "schema": {
+            "$ref": "#/components/schemas/ReadmeContentCreate"
+          }
+        }
+      },
+      "required": true
+    },
+    "responses": {
+      "201": {
+        "description": "README content uploaded successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReadmeContentPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Bad Request (e.g., invalid input)"
+      },
+      "401": {
+        "description": "Unauthorized (e.g., missing or invalid JWT)"
+      },
+      "403": {
+        "description": "Forbidden (e.g., user does not own/admin the organization)"
+      },
+      "404": {
+        "description": "Resource not found (API version or repository not found)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ],
+    "tags": [
+      "API Repositories"
+    ]
+  },
+  {
+    "path": "/api-repositories/{repository_id}/versions/{version_id}/readme",
+    "method": "GET",
+    "summary": "Get README content for an API version",
+    "description": "Retrieves the README content (Markdown) for a specific API version. Publicly accessible.",
+    "parameters": [
+      {
+        "name": "repository_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API repository"
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        },
+        "description": "The ID of the API version to retrieve the README from"
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "README content",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ReadmeContentPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Resource not found (API version or README content not found)"
+      }
+    },
+    "tags": [
+      "API Repositories"
+    ]
+  }
+]
+
+# app/routes/api_discovery.py
+[
+  {
+    "path": "/apis/discover",
+    "method": "GET",
+    "summary": "Discover public API repositories",
+    "description": "Retrieve a paginated list of public API repositories, with optional filters by organization, owner, or tags.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "query",
+        "description": "Filter by organization ID",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "owner_id",
+        "in": "query",
+        "description": "Filter by owner (user) ID",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "tags",
+        "in": "query",
+        "description": "Filter by tags (e.g., 'payment,utility'). Multiple tags can be provided.",
+        "required": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "explode": true
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "description": "Number of items per page",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of public API repositories",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[ApiRepositoryPublic]"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "path": "/apis/search",
+    "method": "GET",
+    "summary": "Search public API repositories",
+    "description": "Search public API repositories by name, description, tags, organization name, or owner username.",
+    "parameters": [
+      {
+        "name": "query",
+        "in": "query",
+        "description": "Search term for API name and description (case-insensitive)",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "tags",
+        "in": "query",
+        "description": "Filter by tags (e.g., 'payment,utility'). Multiple tags can be provided.",
+        "required": false,
+        "schema": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "explode": true
+      },
+      {
+        "name": "organization_name",
+        "in": "query",
+        "description": "Filter by organization name (case-insensitive)",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "owner_username",
+        "in": "query",
+        "description": "Filter by owner username (case-insensitive)",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "description": "Number of items per page",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of public API repositories matching the search criteria",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[ApiRepositoryPublic]"
+            }
+          }
+        }
+      }
+    }
+  }
+]
+
+# app/routes/subscriptions.py
+[
+  {
+    "path": "/subscriptions/",
+    "method": "POST",
+    "summary": "Create a new API subscription",
+    "description": "Allows an authenticated user or an organization (if the user is an admin/owner) to subscribe to an API repository. A user can subscribe to an API for themselves, or for an organization they manage. Each API repository can only be subscribed to once by a given subscriber (user or organization).",
+    "parameters": [
+      {
+        "name": "subscription_in",
+        "in": "body",
+        "description": "Subscription details",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/SubscriptionCreate"
+        }
+      }
+    ],
+    "responses": {
+      "201": {
+        "description": "Subscription created successfully",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SubscriptionPublic"
+            }
+          }
+        }
+      },
+      "400": {
+        "description": "Invalid input"
+      },
+      "401": {
+        "description": "Unauthorized"
+      },
+      "403": {
+        "description": "Forbidden (e.g., not authorized for private API or organization)"
+      },
+      "404": {
+        "description": "API Repository or Organization not found"
+      },
+      "409": {
+        "description": "Resource Conflict (e.g., already subscribed)"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/subscriptions/",
+    "method": "GET",
+    "summary": "Get current user's or organization's subscriptions",
+    "description": "Retrieves a paginated list of API subscriptions for the authenticated user. If an `organization_id` is provided and the user is an admin/owner, it retrieves subscriptions for that organization.",
+    "parameters": [
+      {
+        "name": "organization_id",
+        "in": "query",
+        "description": "Filter subscriptions by organization ID (if current user is admin/owner).",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number for pagination.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "description": "Number of items per page.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of subscriptions",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[SubscriptionPublic]"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized"
+      },
+      "403": {
+        "description": "Forbidden (e.g., not authorized for organization)"
+      },
+      "404": {
+        "description": "Organization not found"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/subscriptions/{subscription_id}",
+    "method": "GET",
+    "summary": "Get a specific API subscription",
+    "description": "Retrieves details of a specific API subscription by its ID. The authenticated user must be the subscriber or an admin/owner of the subscribing organization.",
+    "parameters": [
+      {
+        "name": "subscription_id",
+        "in": "path",
+        "description": "The ID of the subscription to retrieve.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Subscription details",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/SubscriptionPublic"
+            }
+          }
+        }
+      },
+      "401": {
+        "description": "Unauthorized"
+      },
+      "403": {
+        "description": "Forbidden (e.g., not authorized to view this subscription)"
+      },
+      "404": {
+        "description": "Subscription not found"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/subscriptions/{subscription_id}",
+    "method": "DELETE",
+    "summary": "Cancel an API subscription",
+    "description": "Cancels an existing API subscription by setting its status to 'cancelled'. The authenticated user must be the subscriber or an admin/owner of the subscribing organization.",
+    "parameters": [
+      {
+        "name": "subscription_id",
+        "in": "path",
+        "description": "The ID of the subscription to cancel.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": {
+      "204": {
+        "description": "Subscription cancelled successfully (No Content)"
+      },
+      "401": {
+        "description": "Unauthorized"
+      },
+      "403": {
+        "description": "Forbidden (e.g., not authorized to cancel this subscription or already cancelled)"
+      },
+      "404": {
+        "description": "Subscription not found"
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  }
+]
+
+# app/routes/api_keys.py
+[
+  {
+    "path": "/api-keys/",
+    "method": "POST",
+    "summary": "Generate a new API Key for a subscription.",
+    "description": "Allows a user or an organization admin/owner to generate a new API key\nfor one of their existing API subscriptions.\n\nThe generated API key is returned *once* in the response. It is crucial\nto store it securely as it cannot be retrieved again in plain text.\n\n### Requires:\n- Authentication (JWT token)\n- Ownership or admin rights over the specified subscription.\n\n### Returns:\n- `ApiKeyPublic`: The newly created API key details, including the plain key.\n\n### Raises:\n- `ResourceNotFound`: If the subscription does not exist.\n- `AuthorizationError`: If the user is not authorized to manage the subscription.\n- `SubscriptionError`: If there's an issue with the subscription (e.g., inactive).\n- `ResourceConflict`: If a database conflict occurs during key creation.",
+    "parameters": [
+      {
+        "name": "api_key_create",
+        "in": "body",
+        "required": true,
+        "schema": {
+          "$ref": "#/components/schemas/ApiKeyCreate"
+        }
+      }
+    ],
+    "responses": {
+      "201": {
+        "description": "API Key successfully generated.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiKeyPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "Subscription not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Not authorized to manage API keys for this subscription.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "Subscription is inactive or a database conflict occurred.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SubscriptionError"
+                },
+                {
+                  "$ref": "#/components/schemas/ResourceConflict"
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/api-keys/",
+    "method": "GET",
+    "summary": "Retrieve a paginated list of API Keys.",
+    "description": "Fetches all API keys associated with the current user's direct subscriptions,\nor subscriptions belonging to organizations the current user owns.\nOptionally filters by a specific `subscription_id`.\n\n### Requires:\n- Authentication (JWT token)\n\n### Returns:\n- `PaginatedResponse[ApiKeyPublic]`: A paginated list of API key details.\n\n### Raises:\n- `AuthorizationError`: If the user tries to access keys for subscriptions they don't own.",
+    "parameters": [
+      {
+        "name": "subscription_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Filter API keys by subscription ID."
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "Paginated list of API keys.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/PaginatedResponse[ApiKeyPublic]"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Not authorized to access these API keys.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/api-keys/{api_key_id}",
+    "method": "GET",
+    "summary": "Retrieve a specific API Key by ID.",
+    "description": "Fetches the details of a single API key, provided the current user\nhas ownership or management rights over its associated subscription.\n\n### Requires:\n- Authentication (JWT token)\n- Ownership or admin rights over the API key's subscription.\n\n### Returns:\n- `ApiKeyPublic`: The details of the requested API key.\n\n### Raises:\n- `ResourceNotFound`: If the API key does not exist.\n- `AuthorizationError`: If the user is not authorized to view this API key.",
+    "parameters": [
+      {
+        "name": "api_key_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "API Key details.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiKeyPublic"
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "API Key not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Not authorized to view this API key.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  },
+  {
+    "path": "/api-keys/{api_key_id}",
+    "method": "DELETE",
+    "summary": "Revoke an API Key.",
+    "description": "Marks an API key as inactive, preventing its further use.\nThe API key is not deleted but its `is_active` status is set to `False`\nand `revoked_at` timestamp is recorded.\n\n### Requires:\n- Authentication (JWT token)\n- Ownership or admin rights over the API key's subscription.\n\n### Returns:\n- `dict`: A confirmation message.\n\n### Raises:\n- `ResourceNotFound`: If the API key does not exist.\n- `AuthorizationError`: If the user is not authorized to revoke this API key.\n- `ResourceConflict`: If the API key is already revoked.",
+    "parameters": [
+      {
+        "name": "api_key_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      }
+    ],
+    "responses": {
+      "200": {
+        "description": "API Key successfully revoked.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "message": {
+                  "type": "string",
+                  "example": "API key 'My Key' (ID: <uuid>) revoked successfully."
+                }
+              }
+            }
+          }
+        }
+      },
+      "404": {
+        "description": "API Key not found.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceNotFound"
+            }
+          }
+        }
+      },
+      "403": {
+        "description": "Not authorized to revoke this API key.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/AuthorizationError"
+            }
+          }
+        }
+      },
+      "409": {
+        "description": "API Key is already revoked.",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ResourceConflict"
+            }
+          }
+        }
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  }
+]
+
+# app/routes/usage_logs.py
+[
+  {
+    "path": "/usage-logs/",
+    "method": "POST",
+    "summary": "Log API Usage",
+    "description": "Records a single API usage event. This endpoint is typically called by an API Gateway or internal service after an API request has been processed and validated. It does not require user authentication but expects a valid API Key ID in the payload.",
+    "parameters": [],
+    "request_body": {
+      "schema": "UsageLogCreate",
+      "description": "The usage log details, including `api_key_id`, `endpoint`, `response_status`, `request_method`, `request_path`, `response_time_ms`, etc."
+    },
+    "responses": {
+      "201": {
+        "description": "The created UsageLogEntry object.",
+        "schema": "UsageLogEntry"
+      },
+      "404": {
+        "description": "ResourceNotFound: If the `api_key_id` provided does not correspond to an existing active API key."
+      },
+      "500": {
+        "description": "HTTPException: For unexpected database errors."
+      }
+    },
+    "security": []
+  },
+  {
+    "path": "/usage-logs/",
+    "method": "GET",
+    "summary": "Retrieve API Usage Logs",
+    "description": "Retrieves a paginated list of API usage logs for API keys owned by the current user or organizations they manage. Supports filtering by API key, subscription, date range, endpoint, and status code.",
+    "parameters": [
+      {
+        "name": "api_key_id",
+        "in": "query",
+        "description": "Filter logs by a specific API Key ID.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "subscription_id",
+        "in": "query",
+        "description": "Filter logs by a specific Subscription ID.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      {
+        "name": "startDate",
+        "in": "query",
+        "description": "Start date for log retrieval (UTC).",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      {
+        "name": "endDate",
+        "in": "query",
+        "description": "End date for log retrieval (UTC).",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      {
+        "name": "endpoint",
+        "in": "query",
+        "description": "Filter logs by API endpoint path (e.g., '/users').",
+        "required": false,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "response_status",
+        "in": "query",
+        "description": "Filter logs by HTTP response status code (e.g., 200, 404).",
+        "required": false,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "description": "Page number for pagination.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 1,
+          "minimum": 1
+        }
+      },
+      {
+        "name": "size",
+        "in": "query",
+        "description": "Number of items per page.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 50,
+          "minimum": 1,
+          "maximum": 100
+        }
+      }
+    ],
+    "request_body": null,
+    "responses": {
+      "200": {
+        "description": "A PaginatedResponse containing a list of UsageLogEntry objects.",
+        "schema": "PaginatedResponse[UsageLogEntry]"
+      },
+      "401": {
+        "description": "AuthorizationError: If the user attempts to access logs for API keys/subscriptions they do not own or manage."
+      },
+      "404": {
+        "description": "ResourceNotFound: If a specified `api_key_id` or `subscription_id` does not exist or is not accessible to the user."
+      }
+    },
+    "security": [
+      {
+        "BearerAuth": []
+      }
+    ]
+  }
+]
